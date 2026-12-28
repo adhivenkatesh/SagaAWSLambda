@@ -1,0 +1,272 @@
+﻿document.title = "AWS Lambda Saga Choreography — Interactive Neon Architecture";
+const style = document.createElement("style");
+style.textContent = `
+  :root { --bg:#070b14; --panel:#0d1424; --border:#1e2d4a; --text:#e2e8f0; --muted:#8b9bb4; --cyan:#00f2fe; --green:#00e676; --orange:#ff9800; --red:#ff3b5c; --purple:#b388ff; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:'Segoe UI',system-ui,sans-serif; background:radial-gradient(circle at 50% 0%,#101b33 0%,var(--bg) 70%); color:var(--text); min-height:100vh; padding:18px 24px; }
+  header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; padding-bottom:14px; border-bottom:1px solid var(--border); margin-bottom:16px; }
+  h1 { font-size:1.2rem; background:linear-gradient(90deg,var(--cyan),var(--purple)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+  .sub { font-size:0.78rem; color:var(--muted); margin-top:2px; }
+  .controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; background:var(--panel); border:1px solid var(--border); padding:10px 14px; border-radius:10px; }
+  .field { display:flex; flex-direction:column; gap:2px; }
+  .field label { font-size:0.65rem; text-transform:uppercase; color:var(--muted); }
+  .field input { background:#060a12; border:1px solid #283b61; color:#fff; padding:5px 8px; border-radius:6px; font-size:0.85rem; width:85px; }
+  button { cursor:pointer; border:none; border-radius:7px; padding:8px 12px; font-size:0.8rem; font-weight:600; transition:transform 0.1s; }
+  button:active { transform:scale(0.96); }
+  button:disabled { opacity:0.45; cursor:not-allowed; }
+  .btn-primary { background:linear-gradient(135deg,#00c6ff,#0072ff); color:#fff; box-shadow:0 0 12px rgba(0,198,255,0.4); }
+  .btn-ok { background:rgba(0,230,118,0.15); color:var(--green); border:1px solid rgba(0,230,118,0.4); }
+  .btn-fail { background:rgba(255,59,92,0.15); color:var(--red); border:1px solid rgba(255,59,92,0.4); }
+  .btn-reset { background:rgba(179,136,255,0.15); color:var(--purple); border:1px solid rgba(179,136,255,0.4); }
+  .stage { position:relative; max-width:1320px; margin:0 auto; background:rgba(10,16,30,0.9); border:1px solid var(--border); border-radius:14px; padding:18px; overflow:hidden; }
+  .grid { position:relative; z-index:2; display:grid; grid-template-columns:190px 1fr 220px 1fr 220px; gap:26px; align-items:center; min-height:470px; }
+  .col { display:flex; flex-direction:column; gap:12px; }
+  .col-title { font-size:0.7rem; text-transform:uppercase; letter-spacing:1px; color:var(--muted); text-align:center; }
+  .node { background:#0d1526; border:1.5px solid #243659; border-radius:10px; padding:10px; transition:all 0.25s; }
+  .node.active-cyan { border-color:var(--cyan); box-shadow:0 0 18px rgba(0,242,254,0.55); transform:scale(1.02); }
+  .node.active-green { border-color:var(--green); box-shadow:0 0 18px rgba(0,230,118,0.55); transform:scale(1.02); }
+  .node.active-red { border-color:var(--red); box-shadow:0 0 18px rgba(255,59,92,0.6); transform:scale(1.02); }
+  .node-title { font-size:0.8rem; font-weight:700; display:flex; justify-content:space-between; align-items:center; }
+  .node-sub { font-size:0.68rem; color:var(--muted); margin-top:3px; }
+  .badge { font-size:0.6rem; padding:2px 5px; border-radius:4px; font-weight:700; font-family:monospace; }
+  .b-orange { background:rgba(255,152,0,0.18); color:var(--orange); }
+  .b-cyan { background:rgba(0,242,254,0.15); color:var(--cyan); }
+  .b-green { background:rgba(0,230,118,0.15); color:var(--green); }
+  .b-red { background:rgba(255,59,92,0.15); color:var(--red); }
+  .zip-group { border:1px dashed #314875; border-radius:12px; padding:9px; background:rgba(15,24,44,0.55); display:flex; flex-direction:column; gap:8px; }
+  .zip-label { font-size:0.66rem; font-family:monospace; color:var(--purple); display:flex; justify-content:space-between; }
+  .sqs-node { background:#121829; border:1px solid #38294a; border-left:3px solid #ff4081; border-radius:7px; padding:7px 10px; font-size:0.73rem; font-family:monospace; display:flex; justify-content:space-between; align-items:center; transition:all 0.25s; }
+  .sqs-node.pulse-cyan { border-color:var(--cyan); box-shadow:0 0 14px rgba(0,242,254,0.55); background:#0f2538; }
+  .sqs-node.pulse-red { border-color:var(--red); box-shadow:0 0 14px rgba(255,59,92,0.55); background:#2d1120; }
+  .sqs-count { background:#1f2942; padding:1px 6px; border-radius:10px; font-size:0.68rem; }
+  .db-table { background:#0a1322; border:1px solid #1f3b64; border-top:3px solid #3b82f6; border-radius:8px; padding:8px 10px; font-size:0.72rem; }
+  .db-header { font-weight:700; color:#60a5fa; margin-bottom:4px; display:flex; justify-content:space-between; }
+  .db-row { font-family:monospace; font-size:0.68rem; padding:4px 6px; background:#060b14; border-radius:4px; margin-top:4px; display:flex; justify-content:space-between; }
+  .st-pending { color:var(--orange); font-weight:700; }
+  .st-confirmed { color:var(--green); font-weight:700; }
+  .st-cancelled { color:var(--red); font-weight:700; }
+  svg#wires { position:absolute; inset:0; width:100%; height:100%; z-index:1; pointer-events:none; }
+  .wire-base { fill:none; stroke:#1c2b47; stroke-width:2; }
+  .wire-glow { fill:none; stroke-width:3.5; stroke-linecap:round; opacity:0; filter:drop-shadow(0 0 7px currentColor); transition:opacity 0.2s; }
+  .wire-glow.active { opacity:1; }
+  .logs-panel { max-width:1320px; margin:14px auto 0; background:#060911; border:1px solid var(--border); border-radius:10px; padding:12px 16px; }
+  .logs-title { font-size:0.74rem; text-transform:uppercase; color:var(--cyan); margin-bottom:6px; display:flex; justify-content:space-between; }
+  #logStream { font-family:Consolas,monospace; font-size:0.75rem; max-height:135px; overflow-y:auto; display:flex; flex-direction:column; gap:4px; }
+  .log-inf { color:var(--green); }
+  .log-wrn { color:var(--red); }
+`;
+document.head.appendChild(style);
+
+function el(tag, cls, text, id) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  if (id) n.id = id;
+  return n;
+}
+
+const header = el("header");
+const titleBox = el("div");
+titleBox.appendChild(el("h1", "", "AWS Lambda Saga Choreography — Live Interactive Flow"));
+titleBox.appendChild(el("div", "sub", "3 .NET 9 Custom Runtime Packages (provided.al2023) -> 6 AWS Lambdas | 6 SQS Queues | 3 DynamoDB Tables"));
+header.appendChild(titleBox);
+
+const controls = el("div", "controls");
+function makeField(lbl, id, type, val) {
+  const f = el("div", "field");
+  f.appendChild(el("label", "", lbl));
+  const inp = el("input", "", undefined, id);
+  inp.type = type; inp.value = val;
+  f.appendChild(inp);
+  return f;
+}
+controls.appendChild(makeField("Product", "inProduct", "text", "LAPTOP"));
+controls.appendChild(makeField("Quantity", "inQty", "number", "1"));
+controls.appendChild(makeField("Amount ($)", "inAmount", "number", "500"));
+
+function makeBtn(lbl, cls, fn, id) {
+  const b = el("button", cls, lbl, id);
+  b.onclick = fn;
+  return b;
+}
+controls.appendChild(makeBtn("POST /orders", "btn-primary", () => runOrder(), "btnSend"));
+controls.appendChild(makeBtn("Happy Path", "btn-ok", () => preset(1, 500)));
+controls.appendChild(makeBtn("Stock Rollback", "btn-fail", () => preset(15, 500)));
+controls.appendChild(makeBtn("Payment Fail", "btn-fail", () => preset(1, 1500)));
+controls.appendChild(makeBtn("Restock (10)", "btn-reset", () => resetStock()));
+header.appendChild(controls);
+document.body.appendChild(header);
+
+const stage = el("div", "stage", undefined, "stage");
+const svg = document.createElementNS("http://w3.org", "svg");
+svg.id = "wires";
+stage.appendChild(svg);
+
+const grid = el("div", "grid");
+
+function makeNode(id, title, badgeTxt, badgeCls, subTxt, subId) {
+  const card = el("div", "node", undefined, id);
+  const top = el("div", "node-title", title + " ");
+  top.appendChild(el("span", "badge " + badgeCls, badgeTxt));
+  card.appendChild(top);
+  card.appendChild(el("div", "node-sub", subTxt, subId));
+  return card;
+}
+
+const c1 = el("div", "col");
+c1.appendChild(el("div", "col-title", "1. Client & API Gateway"));
+c1.appendChild(makeNode("node-client", "Postman / Client", "JSON", "b-cyan", 'POST /orders {"qty":1,"amt":500}', "client-payload"));
+c1.appendChild(makeNode("node-apigw", "API Gateway v2.0", "HTTP", "b-orange", "Payload Format 2.0 -> /orders"));
+grid.appendChild(c1);
+
+const c2 = el("div", "col");
+c2.appendChild(el("div", "col-title", "2. Order Service (OrderLambda.zip)"));
+const zg1 = el("div", "zip-group");
+const zl1 = el("div", "zip-label"); zl1.appendChild(el("span", "", "OrderLambda.zip")); zl1.appendChild(el("span", "", "bootstrap"));
+zg1.appendChild(zl1);
+zg1.appendChild(makeNode("fn-order-api", "order-api-lambda", "HTTP", "b-cyan", "PutItem(Pending) -> 202 Accepted"));
+zg1.appendChild(makeNode("fn-order-confirmed", "order-confirmed-lambda", "STOCK_RESERVED", "b-green", "UpdateItem -> Confirmed"));
+zg1.appendChild(makeNode("fn-order-cancelled", "order-cancelled-lambda", "STOCK_FAILED", "b-red", "UpdateItem -> Cancelled"));
+c2.appendChild(zg1);
+grid.appendChild(c2);
+
+const c3 = el("div", "col");
+c3.appendChild(el("div", "col-title", "3. Amazon SQS (6 Queues)"));
+["order-created","payment-processed","payment-failed","stock-reserved","stock-failed-order","stock-failed-payment"].forEach(q => {
+  const row = el("div", "sqs-node", undefined, "q-" + q);
+  row.appendChild(el("span", "", q));
+  row.appendChild(el("span", "sqs-count", "0", "cnt-" + q));
+  c3.appendChild(row);
+});
+grid.appendChild(c3);
+
+const c4 = el("div", "col");
+c4.appendChild(el("div", "col-title", "4. Downstream Workers"));
+const zg2 = el("div", "zip-group");
+const zl2 = el("div", "zip-label"); zl2.appendChild(el("span", "", "PaymentLambda.zip")); zl2.appendChild(el("span", "", "Amt <= 1000"));
+zg2.appendChild(zl2);
+Use code with caution.
+zg2.appendChild(makeNode("fn-pay-process", "payment-process-lambda", "PROCESS", "b-cyan", "Charges & emits payment-processed"));
+zg2.appendChild(makeNode("fn-pay-refund", "payment-refund-lambda", "REFUND", "b-red", "Compensates -> Status = Refunded"));
+c4.appendChild(zg2);
+const zg3 = el("div", "zip-group");
+const zl3 = el("div", "zip-label"); zl3.appendChild(el("span", "", "InventoryLambda.zip")); zl3.appendChild(el("span", "", "Stock Check"));
+zg3.appendChild(zl3);
+zg3.appendChild(makeNode("fn-inv-reserve", "inventory-reserve-lambda", "RESERVE", "b-orange", "Deducts stock or fires twin rollback"));
+c4.appendChild(zg3);
+grid.appendChild(c4);
+const c5 = el("div", "col");
+c5.appendChild(el("div", "col-title", "5. DynamoDB Tables"));
+function makeDb(id, name, pk, rowsId, leftTxt, rightTxt, rightCls, rightId) {
+const box = el("div", "db-table", undefined, id);
+const hdr = el("div", "db-header"); hdr.appendChild(el("span", "", name)); hdr.appendChild(el("span", "", pk));
+box.appendChild(hdr);
+const body = el("div", "", undefined, rowsId);
+const r = el("div", "db-row");
+r.appendChild(el("span", "", leftTxt));
+r.appendChild(el("span", rightCls, rightTxt, rightId));
+body.appendChild(r);
+box.appendChild(body);
+return box;
+}
+c5.appendChild(makeDb("db-orders", "Orders", "PK: Id", "orders-rows", "No orders yet", "-"));
+c5.appendChild(makeDb("db-payments", "Payments", "PK: OrderId", "payments-rows", "No payments yet", "-"));
+c5.appendChild(makeDb("db-inventory", "Inventory", "PK: ProductId", "inv-rows", "LAPTOP", "Available: 10", "st-confirmed", "stock-val"));
+grid.appendChild(c5);
+stage.appendChild(grid);
+document.body.appendChild(stage);
+const logsPanel = el("div", "logs-panel");
+const logsTitle = el("div", "logs-title");
+logsTitle.appendChild(el("span", "", "CloudWatch Logs (Distributed CorrelationId Trace)"));
+logsTitle.appendChild(el("span", "", "CorrelationId: -", "active-corr"));
+logsPanel.appendChild(logsTitle);
+const logStream = el("div", "", undefined, "logStream");
+logStream.appendChild(el("div", "log-inf", "Ready. Enter Product, Quantity, and Amount above and click POST /orders."));
+logsPanel.appendChild(logStream);
+document.body.appendChild(logsPanel);
+let stock = 10, busy = false;
+const links = [
+['w-client-api','node-client','node-apigw','#00f2fe'],['w-api-order','node-apigw','fn-order-api','#00f2fe'],
+['w-order-db','fn-order-api','db-orders','#3b82f6'],['w-order-qcreated','fn-order-api','q-order-created','#00f2fe'],
+['w-qcreated-pay','q-order-created','fn-pay-process','#00f2fe'],['w-pay-db','fn-pay-process','db-payments','#3b82f6'],
+['w-pay-qproc','fn-pay-process','q-payment-processed','#00f2fe'],['w-pay-qfail','fn-pay-process','q-payment-failed','#ff3b5c'],
+['w-qfail-cancel','q-payment-failed','fn-order-cancelled','#ff3b5c'],['w-qproc-inv','q-payment-processed','fn-inv-reserve','#00f2fe'],
+['w-inv-db','fn-inv-reserve','db-inventory','#3b82f6'],['w-inv-qres','fn-inv-reserve','q-stock-reserved','#00e676'],
+['w-qres-conf','q-stock-reserved','fn-order-confirmed','#00e676'],['w-inv-qsf-ord','fn-inv-reserve','q-stock-failed-order','#ff3b5c'],
+['w-inv-qsf-pay','fn-inv-reserve','q-stock-failed-payment','#ff3b5c'],['w-qsf-cancel','q-stock-failed-order','fn-order-cancelled','#ff3b5c'],
+['w-qsf-refund','q-stock-failed-payment','fn-pay-refund','#ff3b5c']
+];
+function drawWires() {
+const r = stage.getBoundingClientRect();
+svg.innerHTML = "";
+links.forEach(([id,f,t,c]) => {
+const a = document.getElementById(f).getBoundingClientRect(), b = document.getElementById(t).getBoundingClientRect();
+const x1 = a.left+a.width/2-r.left, y1 = a.top+a.height/2-r.top, x2 = b.left+b.width/2-r.left, y2 = b.top+b.height/2-r.top, dx = (x2-x1)*0.45;
+const d = M ${x1} ${y1} C ${x1+dx} ${y1}, ${x2-dx} ${y2}, ${x2} ${y2};
+const p1 = document.createElementNS("w3.org","path"); p1.setAttribute("d",d); p1.setAttribute("class","wire-base"); svg.appendChild(p1);
+const p2 = document.createElementNS("w3.org","path"); p2.setAttribute("d",d); p2.setAttribute("id",id); p2.setAttribute("class","wire-glow"); p2.style.stroke=c; svg.appendChild(p2);
+});
+}
+window.addEventListener("resize", drawWires); setTimeout(drawWires, 60);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const guid = () => crypto.randomUUID().slice(0,8);
+function log(svc, msg, cls="inf") {
+logStream.prepend(el("div", "log-" + cls, [${new Date().toTimeString().slice(0,8)}] [${svc}] ${msg}));
+}
+async function pulse(wId, nId, cls="active-cyan", qId=null) {
+const w = document.getElementById(wId), n = document.getElementById(nId);
+if(w) w.classList.add("active"); if(n) n.classList.add(cls);
+if(qId) { document.getElementById(qId).classList.add(cls==="active-red"?"pulse-red":"pulse-cyan"); document.getElementById("cnt-"+qId.slice(2)).textContent="1"; }
+await sleep(600);
+if(w) w.classList.remove("active"); if(n) n.classList.remove(cls);
+if(qId) { document.getElementById(qId).classList.remove("pulse-red","pulse-cyan"); document.getElementById("cnt-"+qId.slice(2)).textContent="0"; }
+}
+function preset(q,a) { document.getElementById("inQty").value=q; document.getElementById("inAmount").value=a; runOrder(); }
+function resetStock() { stock=10; const e=document.getElementById("stock-val"); e.textContent="Available: 10"; e.className="st-confirmed"; log("InventoryDB","Restocked LAPTOP -> 10"); }
+function setRow(containerId, leftTxt, rightTxt, rightCls, rightId) {
+const c = document.getElementById(containerId); c.innerHTML = "";
+const r = el("div", "db-row"); r.appendChild(el("span", "", leftTxt)); r.appendChild(el("span", rightCls, rightTxt, rightId));
+c.appendChild(r);
+}
+async function runOrder() {
+if(busy) return; busy=true; document.getElementById("btnSend").disabled=true;
+const prod=(document.getElementById("inProduct").value||"LAPTOP").toUpperCase(), qty=parseInt(document.getElementById("inQty").value||"1",10), amt=parseFloat(document.getElementById("inAmount").value||"500");
+const oid=guid(), cid=guid();
+document.getElementById("active-corr").textContent=CorrelationId: ${cid};
+document.getElementById("client-payload").textContent=POST /orders {"qty":${qty},"amt":${amt}};
+await pulse("w-client-api","node-client"); await pulse("w-api-order","node-apigw");
+setRow("orders-rows", ${oid} (${prod} x${qty}), "Pending", "st-pending", "ord-st");
+log("order-api-lambda",Order ${oid} created -> Pending (CorrelationId: ${cid}));
+await pulse("w-order-db","fn-order-api"); await pulse("w-order-qcreated","fn-order-api","active-cyan","q-order-created");
+await pulse("w-qcreated-pay","fn-pay-process");
+if(amt > 1000) {
+log("payment-process-lambda",Payment FAILED for Order ${oid}: $${amt} > $1000 (CorrelationId: ${cid}),"wrn");
+await pulse("w-pay-qfail","fn-pay-process","active-red","q-payment-failed");
+await pulse("w-qfail-cancel","fn-order-cancelled","active-red");
+const st=document.getElementById("ord-st"); st.textContent="Cancelled"; st.className="st-cancelled";
+log("order-cancelled-lambda",Order ${oid} CANCELLED (Insufficient funds) (CorrelationId: ${cid}),"wrn");
+busy=false; document.getElementById("btnSend").disabled=false; return;
+}
+setRow("payments-rows", ${oid} ($${amt}), "Completed", "st-confirmed", "pay-st");
+log("payment-process-lambda",Payment PROCESSED for Order ${oid} (CorrelationId: ${cid}));
+await pulse("w-pay-db","fn-pay-process"); await pulse("w-pay-qproc","fn-pay-process","active-cyan","q-payment-processed");
+await pulse("w-qproc-inv","fn-inv-reserve");
+if(prod!=="LAPTOP" || stock < qty) {
+log("inventory-reserve-lambda",Stock FAILED for Order ${oid}. Req:${qty}, Avail:${stock} (CorrelationId: ${cid}),"wrn");
+await Promise.all([pulse("w-inv-qsf-ord","fn-inv-reserve","active-red","q-stock-failed-order"), pulse("w-inv-qsf-pay","fn-inv-reserve","active-red","q-stock-failed-payment")]);
+await Promise.all([pulse("w-qsf-cancel","fn-order-cancelled","active-red"), pulse("w-qsf-refund","fn-pay-refund","active-red")]);
+const st=document.getElementById("ord-st"); st.textContent="Cancelled"; st.className="st-cancelled";
+const pst=document.getElementById("pay-st"); pst.textContent="Refunded"; pst.className="st-cancelled";
+log("payment-refund-lambda",Payment REFUNDED for Order ${oid} (CorrelationId: ${cid}),"wrn");
+log("order-cancelled-lambda",Order ${oid} CANCELLED (Insufficient stock) (CorrelationId: ${cid}),"wrn");
+} else {
+stock -= qty; const e=document.getElementById("stock-val"); e.textContent=Available: ${stock}; e.className=stock>0?"st-confirmed":"st-cancelled";
+log("inventory-reserve-lambda",Stock RESERVED for Order ${oid}. Remaining: ${stock} (CorrelationId: ${cid}));
+await pulse("w-inv-db","fn-inv-reserve","active-green");
+await pulse("w-inv-qres","fn-inv-reserve","active-green","q-stock-reserved");
+await pulse("w-qres-conf","fn-order-confirmed","active-green");
+const st=document.getElementById("ord-st"); st.textContent="Confirmed"; st.className="st-confirmed";
+log("order-confirmed-lambda",Order ${oid} CONFIRMED (CorrelationId: ${cid}));
+}
+busy=false; document.getElementById("btnSend").disabled=false;
+}
