@@ -33,3 +33,11 @@ A serverless, event-driven Saga Choreography implementation built with **.NET 9 
 
 - **Happy Path (`Confirmed`):** `POST /orders` -> `{"productId":"LAPTOP","quantity":1,"amount":500}` (`202 Accepted` -> `GET /orders/{id}` returns `"Confirmed"`)
 - **Compensating Rollback (`Cancelled` + `Refunded`):** `POST /orders` -> `{"productId":"LAPTOP","quantity":12,"amount":500}` (`202 Accepted` -> `GET /orders/{id}` returns `"Cancelled"`)
+
+---
+
+## Container Deployment Guide (AWS Lambda + Amazon ECR)
+
+1. Push container images automatically via `.github/workflows/docker-cicd.yml` to Docker Hub (`saga-aws-order-lambda`, `saga-aws-payment-lambda`, `saga-aws-inventory-lambda`).
+2. Retag and push the images into **Amazon ECR** (`<ACCOUNT_ID>about:sanitized<service>:latest`).
+3. In **AWS Lambda -> Create function -> Container image**, select the ECR image URI, set **Memory = 512 MB**, **Timeout = 15 sec**, `SQS_BASE_URL`, and `HANDLER_MODE` (`HTTP` / `EVENTS`), and attach **API Gateway (HTTP API v2.0)** and **SQS Triggers**.
