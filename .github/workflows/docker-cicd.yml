@@ -1,4 +1,4 @@
-name: Azure Functions Saga - Docker CI/CD
+name: AWS Lambda Saga - Docker CI/CD
 
 on:
   push:
@@ -11,15 +11,15 @@ jobs:
     strategy:
       matrix:
         service:
-          - name: order-functions
-            context: .
-            dockerfile: src/OrderFunctions/Dockerfile
-          - name: payment-functions
-            context: .
-            dockerfile: src/PaymentFunctions/Dockerfile
-          - name: inventory-functions
-            context: .
-            dockerfile: src/InventoryFunctions/Dockerfile
+          - name: order-lambda
+            project: src/OrderLambda/OrderLambda.csproj
+            dockerfile: src/OrderLambda/Dockerfile
+          - name: payment-lambda
+            project: src/PaymentLambda/PaymentLambda.csproj
+            dockerfile: src/PaymentLambda/Dockerfile
+          - name: inventory-lambda
+            project: src/InventoryLambda/InventoryLambda.csproj
+            dockerfile: src/InventoryLambda/Dockerfile
 
     steps:
       - name: Checkout Repository
@@ -30,8 +30,8 @@ jobs:
         with:
           dotnet-version: 9.0.x
 
-      - name: Restore & Build Solution
-        run: dotnet build SagaAzureFunctions.sln -c Release
+      - name: Publish Self-Contained Linux-x64 Bootstrap
+        run: dotnet publish ${{ matrix.service.project }} -c Release -r linux-x64 --self-contained true -o src/${{ matrix.service.name == 'order-lambda' && 'OrderLambda' || (matrix.service.name == 'payment-lambda' && 'PaymentLambda' || 'InventoryLambda') }}/bin/Release/net9.0/linux-x64/publish
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -42,12 +42,12 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and Push Image
+      - name: Build and Push Lambda Container Image
         uses: docker/build-push-action@v5
         with:
-          context: ${{ matrix.service.context }}
+          context: .
           file: ${{ matrix.service.dockerfile }}
           push: true
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/saga-azure-${{ matrix.service.name }}:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/saga-azure-${{ matrix.service.name }}:${{ github.sha }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/saga-aws-${{ matrix.service.name }}:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/saga-aws-${{ matrix.service.name }}:${{ github.sha }}
