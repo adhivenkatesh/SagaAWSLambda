@@ -12,14 +12,11 @@ jobs:
       matrix:
         service:
           - name: order-lambda
-            project: src/OrderLambda/OrderLambda.csproj
-            dockerfile: src/OrderLambda/Dockerfile
+            folder: OrderLambda
           - name: payment-lambda
-            project: src/PaymentLambda/PaymentLambda.csproj
-            dockerfile: src/PaymentLambda/Dockerfile
+            folder: PaymentLambda
           - name: inventory-lambda
-            project: src/InventoryLambda/InventoryLambda.csproj
-            dockerfile: src/InventoryLambda/Dockerfile
+            folder: InventoryLambda
 
     steps:
       - name: Checkout Repository
@@ -31,7 +28,7 @@ jobs:
           dotnet-version: 9.0.x
 
       - name: Publish Self-Contained Linux-x64 Bootstrap
-        run: dotnet publish ${{ matrix.service.project }} -c Release -r linux-x64 --self-contained true -o src/${{ matrix.service.name == 'order-lambda' && 'OrderLambda' || (matrix.service.name == 'payment-lambda' && 'PaymentLambda' || 'InventoryLambda') }}/bin/Release/net9.0/linux-x64/publish
+        run: dotnet publish src/${{ matrix.service.folder }}/${{ matrix.service.folder }}.csproj -c Release -r linux-x64 --self-contained true -o src/${{ matrix.service.folder }}/bin/Release/net9.0/linux-x64/publish
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -46,7 +43,7 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: ${{ matrix.service.dockerfile }}
+          file: src/${{ matrix.service.folder }}/Dockerfile
           push: true
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/saga-aws-${{ matrix.service.name }}:latest
